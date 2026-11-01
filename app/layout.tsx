@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Archivo, Be_Vietnam_Pro } from "next/font/google";
 import { ThemeProvider } from "@/app/components/ThemeProvider";
 import ThemeInitScript from "@/app/components/ThemeInitScript";
 import SiteChrome from "@/app/components/SiteChrome";
+import FirebaseAnalytics from "@/app/components/FirebaseAnalytics";
 import "./globals.css";
 
 const beVietnamPro = Be_Vietnam_Pro({
@@ -59,6 +61,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       suppressHydrationWarning
     >
       <body className="min-h-dvh flex flex-col font-sans">
+        <Suspense fallback={null}>
+          <FirebaseAnalytics />
+        </Suspense>
         <ThemeInitScript />
         <ThemeProvider>
           <SiteChrome>{children}</SiteChrome>
