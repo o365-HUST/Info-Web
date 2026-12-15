@@ -175,7 +175,7 @@ export interface ResourceAttachment {
   url: string;
   type: ResourceAttachmentType;
   size?: number;
-  /** Firebase Storage object path - used for reliable deletes */
+  /** Cloudflare R2 object key - used for reliable deletes */
   storagePath?: string;
 }
 

@@ -9,6 +9,7 @@ export interface MediaFile {
   url: string;
   type: MediaType;
   size?: number;
+  storagePath?: string;
 }
 
 interface MediaPreviewProps {

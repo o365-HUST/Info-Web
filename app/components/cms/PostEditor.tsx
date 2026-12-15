@@ -5,10 +5,13 @@ import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import ImageExtension from "@tiptap/extension-image";
 import Placeholder from "@tiptap/extension-placeholder";
-import { Bold, Italic, List, ListOrdered, Link as LinkIcon, Image as ImageIcon, Save, Trash2, GripVertical, FileUp, X } from "lucide-react";
-import { ref, uploadBytesResumable, getDownloadURL, deleteObject } from "firebase/storage";
+import { Bold, Italic, List, ListOrdered, Link as LinkIcon, Image as ImageIcon, Save, Trash2, GripVertical, FileUp } from "lucide-react";
 import { doc, setDoc } from "firebase/firestore";
-import { storage, db } from "@/app/lib/firebase";
+import { db } from "@/app/lib/firebase";
+import {
+  deleteMediaAsset,
+  uploadResourceAttachment,
+} from "@/app/lib/storageService";
 import { Reorder } from "motion/react";
 import type { MediaFile, MediaType } from "./MediaPreview";
 
@@ -55,48 +58,43 @@ export default function PostEditor({ slug, initialTitle, initialContent, initial
     return "other";
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!e.target.files || e.target.files.length === 0 || !storage) return;
-    
-    const files = Array.from(e.target.files);
-    
-    files.forEach((file) => {
-      const uploadId = Math.random().toString(36).substring(7);
-      
-      setUploadingFiles((prev) => [...prev, { id: uploadId, name: file.name, progress: 0 }]);
-      
-      const storageRef = ref(storage!, `documents/${slug}/${Date.now()}_${file.name}`);
-      const uploadTask = uploadBytesResumable(storageRef, file);
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files || e.target.files.length === 0) return;
 
-      uploadTask.on(
-        "state_changed",
-        (snapshot) => {
-          const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-          setUploadingFiles((prev) => 
-            prev.map(item => item.id === uploadId ? { ...item, progress } : item)
-          );
-        },
-        (error) => {
-          console.error("Upload failed", error);
-          setUploadingFiles((prev) => prev.filter(item => item.id !== uploadId));
-          alert(`Lỗi khi tải lên file: ${file.name}`);
-        },
-        () => {
-          getDownloadURL(uploadTask.snapshot.ref).then((downloadURL) => {
-            const newMedia: MediaFile = {
-              id: uploadId,
-              name: file.name,
-              url: downloadURL,
-              type: detectMediaType(file.name),
-              size: file.size,
-            };
-            
-            setAttachments((prev) => [...prev, newMedia]);
-            setUploadingFiles((prev) => prev.filter(item => item.id !== uploadId));
-          });
-        }
-      );
-    });
+    const files = Array.from(e.target.files);
+
+    for (const file of files) {
+      const uploadId = Math.random().toString(36).substring(7);
+      setUploadingFiles((prev) => [...prev, { id: uploadId, name: file.name, progress: 0 }]);
+
+      try {
+        const { url, storagePath } = await uploadResourceAttachment(
+          file,
+          slug,
+          (progress) => {
+            setUploadingFiles((prev) =>
+              prev.map((item) => (item.id === uploadId ? { ...item, progress } : item)),
+            );
+          },
+        );
+
+        const newMedia: MediaFile = {
+          id: uploadId,
+          name: file.name,
+          url,
+          storagePath,
+          type: detectMediaType(file.name),
+          size: file.size,
+        };
+
+        setAttachments((prev) => [...prev, newMedia]);
+      } catch (error) {
+        console.error("Upload failed", error);
+        alert(`Lỗi khi tải lên file: ${file.name}`);
+      } finally {
+        setUploadingFiles((prev) => prev.filter((item) => item.id !== uploadId));
+      }
+    }
 
     // Reset input
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -104,19 +102,14 @@ export default function PostEditor({ slug, initialTitle, initialContent, initial
 
   const handleDeleteAttachment = async (fileToDelete: MediaFile) => {
     if (!confirm(`Bạn có chắc muốn xóa file ${fileToDelete.name}?`)) return;
-    
-    // Optimistically remove from UI
-    setAttachments((prev) => prev.filter(f => f.id !== fileToDelete.id));
 
-    if (!storage) return;
+    // Optimistically remove from UI
+    setAttachments((prev) => prev.filter((f) => f.id !== fileToDelete.id));
 
     try {
-      // Create a reference from the URL
-      const fileRef = ref(storage, fileToDelete.url);
-      await deleteObject(fileRef);
+      await deleteMediaAsset(fileToDelete.url, fileToDelete.storagePath);
     } catch (error) {
       console.error("Failed to delete file from storage", error);
-      // It might be a bad URL or already deleted, not failing the UX completely.
     }
   };
 
