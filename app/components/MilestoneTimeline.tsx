@@ -508,9 +508,7 @@ export default function MilestoneTimeline() {
               Những cột mốc của CLB o365 - HUST
             </h1>
             <p className="text-sm leading-relaxed text-ink-light text-pretty sm:text-base">
-              Dòng thời gian hành trình CLB - chạm vào từng mốc để đọc chi
-              tiết. Cuộn để khám phá từng chương. Bạn cũng có thể ghim ghi chú
-              của riêng mình ở cuối hành trình.
+              Nhìn lại hành trình của chúng mình qua từng cột mốc nhé!
             </p>
           </div>
 

@@ -12,6 +12,22 @@ interface MarkdownRendererProps {
   className?: string;
 }
 
+/**
+ * Images from our R2 bucket are allowed by next.config `remotePatterns`, so
+ * they can go through the Next image optimizer (cached, resized). Any other
+ * remote host may not be allowlisted and must stay unoptimized.
+ */
+function isOptimizableRemoteImage(src: string): boolean {
+  try {
+    const { hostname } = new URL(src);
+    if (hostname.endsWith(".r2.dev")) return true;
+    const configured = process.env.NEXT_PUBLIC_R2_PUBLIC_URL?.trim();
+    return Boolean(configured) && hostname === new URL(configured!).hostname;
+  } catch {
+    return false;
+  }
+}
+
 function looksLikeHtml(content: string): boolean {
   const t = content.trim();
   if (!t) return false;
@@ -131,7 +147,7 @@ const markdownComponents: Components = {
             fill
             className="object-cover"
             sizes="(max-width: 768px) 100vw, 800px"
-            unoptimized={src.startsWith("http")}
+            unoptimized={src.startsWith("http") && !isOptimizableRemoteImage(src)}
           />
         </div>
         {alt ? (

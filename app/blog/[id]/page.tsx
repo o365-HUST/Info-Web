@@ -21,13 +21,22 @@ export async function generateMetadata({
   if (!post) {
     return { title: "Không tìm thấy bài viết | CLB o365 - HUST" };
   }
+  const url = `/blog/${post.id}`;
   return {
     title: `${post.title} | CLB o365 - HUST`,
     description: post.excerpt,
+    alternates: { canonical: url },
     openGraph: {
+      // openGraph is replaced (not merged) from the root layout, so the
+      // site-wide fields must be repeated here.
+      type: "article",
+      siteName: "CLB o365 - HUST",
+      locale: "vi_VN",
+      url,
       title: post.title,
       description: post.excerpt,
-      images: post.thumbnail ? [post.thumbnail] : undefined,
+      // Posts without a cover fall back to the default share card.
+      images: [post.thumbnail || "/opengraph-image"],
     },
   };
 }

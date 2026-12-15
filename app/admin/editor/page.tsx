@@ -8,7 +8,11 @@ import {
   createPost,
   updatePost,
 } from "@/app/lib/firestoreService";
-import { uploadMediaAsset, deleteMediaAsset } from "@/app/lib/storageService";
+import {
+  uploadMediaAsset,
+  deleteMediaAsset,
+  isManagedMediaUrl,
+} from "@/app/lib/storageService";
 import type { BlogPost } from "@/app/types";
 import { BLOG_POST_TAGS } from "@/app/lib/blogUtils";
 import TipTapEditor, {
@@ -409,7 +413,7 @@ function PostEditorContent() {
         if (
           thumbnail &&
           thumbnail !== finalThumbnail &&
-          thumbnail.includes("firebasestorage.googleapis.com")
+          isManagedMediaUrl(thumbnail)
         ) {
           await deleteMediaAsset(thumbnail);
         }

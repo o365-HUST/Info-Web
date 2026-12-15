@@ -21,6 +21,7 @@ import {
 } from "@/app/lib/firestoreService";
 import type { BlogPost, RecruitmentInfo } from "@/app/types";
 import PostEditorModal from "./components/PostEditorModal";
+import AdminAnalytics from "./components/AdminAnalytics";
 import {
   FileText,
   Settings,
@@ -414,6 +415,8 @@ export default function AdminPage() {
             <span>{seedSuccess}</span>
           </div>
         )}
+
+        <AdminAnalytics />
 
         {/* Tab Navigation & Search */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">

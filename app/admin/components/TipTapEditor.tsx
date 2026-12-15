@@ -107,7 +107,7 @@ function extractBlobSrcs(html: string): string[] {
 }
 
 export interface TipTapEditorHandle {
-  /** Upload blob: images in HTML and return content with Firebase URLs. */
+  /** Upload blob: images in HTML and return content with Cloudflare R2 URLs. */
   flushPendingImages: (
     html: string,
     onProgress?: (percent: number) => void,

@@ -3,7 +3,11 @@
 import { useState, useEffect, useRef } from "react";
 import type { BlogPost } from "@/app/types";
 import { X, Image as ImageIcon, Sparkles, Check, Globe, Upload, Loader2 } from "lucide-react";
-import { uploadMediaAsset, deleteMediaAsset } from "@/app/lib/storageService";
+import {
+  uploadMediaAsset,
+  deleteMediaAsset,
+  isManagedMediaUrl,
+} from "@/app/lib/storageService";
 import { BLOG_POST_TAGS } from "@/app/lib/blogUtils";
 import TipTapEditor, {
   type TipTapEditorHandle,
@@ -135,18 +139,18 @@ export default function PostEditorModal({
     try {
       let finalThumbnail = thumbnail.trim() || "/assets/blog/blog-devlog.jpg";
 
-      // DEFERRED UPLOAD: Only upload to Firebase Storage when the post is actually confirmed!
+      // DEFERRED UPLOAD: Only upload to Cloudflare R2 when the post is actually confirmed!
       if (selectedCoverFile) {
         setUploadProgress(0);
         finalThumbnail = await uploadMediaAsset(selectedCoverFile, "blog", (progress) => {
           setUploadProgress(progress);
         });
 
-        // If editing an existing post and replacing an old Firebase image, clean up the old file
+        // If editing an existing post and replacing an old R2 image, clean up the old file
         if (
           post?.thumbnail &&
           post.thumbnail !== finalThumbnail &&
-          post.thumbnail.includes("firebasestorage.googleapis.com")
+          isManagedMediaUrl(post.thumbnail)
         ) {
           await deleteMediaAsset(post.thumbnail);
         }
