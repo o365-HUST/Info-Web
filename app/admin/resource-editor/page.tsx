@@ -51,6 +51,8 @@ function ResourceEditorContent() {
   const category = DOCUMENT_CATEGORIES.find((item) => item.id === slug);
 
   const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -97,6 +99,7 @@ function ResourceEditorContent() {
     let categoryTitle = category?.title;
     async function loadPage() {
       setIsLoading(true);
+      setLoadFailed(false);
       try {
         const data = await getResourcePage(slug);
         if (!mounted) return;
@@ -107,6 +110,8 @@ function ResourceEditorContent() {
             `<p>Đang cập nhật nội dung cho mục <strong>${categoryTitle || ""}</strong>.</p>`,
         );
         setAttachments(data?.attachments || []);
+      } catch {
+        if (mounted) setLoadFailed(true);
       } finally {
         if (mounted) setIsLoading(false);
       }
@@ -116,7 +121,7 @@ function ResourceEditorContent() {
     return () => {
       mounted = false;
     };
-  }, [slug, category]);
+  }, [slug, category, loadAttempt]);
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     if (!event.target.files?.length || !slug) return;
@@ -240,6 +245,39 @@ function ResourceEditorContent() {
         <h2 className="text-base font-bold text-ink">
           Đang tải trang tài liệu...
         </h2>
+      </div>
+    );
+  }
+
+  // Never show the editor without the saved content: saving would erase it.
+  if (loadFailed) {
+    return (
+      <div
+        role="alert"
+        className="min-h-screen bg-[var(--bg)] flex flex-col items-center justify-center p-6 text-center"
+      >
+        <h2 className="text-base font-bold text-ink mb-2">
+          Không thể tải nội dung trang
+        </h2>
+        <p className="text-xs text-ink-muted mb-4">
+          Trình soạn thảo đã được khóa để tránh ghi đè nội dung hiện có. Hãy
+          kiểm tra kết nối rồi thử lại.
+        </p>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+            className="px-4 py-2 rounded-xl bg-ink text-surface text-xs font-semibold cursor-pointer"
+          >
+            Thử lại
+          </button>
+          <Link
+            href="/admin"
+            className="px-4 py-2 rounded-xl border border-border text-ink text-xs font-semibold"
+          >
+            Quay lại CMS
+          </Link>
+        </div>
       </div>
     );
   }

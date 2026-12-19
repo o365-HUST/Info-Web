@@ -20,7 +20,6 @@ interface MarkdownRendererProps {
 function isOptimizableRemoteImage(src: string): boolean {
   try {
     const { hostname } = new URL(src);
-    if (hostname.endsWith(".r2.dev")) return true;
     const configured = process.env.NEXT_PUBLIC_R2_PUBLIC_URL?.trim();
     return Boolean(configured) && hostname === new URL(configured!).hostname;
   } catch {

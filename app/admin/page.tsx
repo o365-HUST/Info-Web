@@ -13,7 +13,7 @@ import {
   createPost,
   updatePost,
   deletePost,
-  subscribePosts,
+  subscribeAllPosts,
   getRecruitment,
   updateRecruitment,
   seedInitialData,
@@ -59,6 +59,7 @@ export default function AdminPage() {
 
   // Data states
   const [posts, setPosts] = useState<BlogPost[]>([]);
+  const [postsFailed, setPostsFailed] = useState(false);
   const [recruitment, setRecruitment] = useState<RecruitmentInfo | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
 
@@ -109,17 +110,24 @@ export default function AdminPage() {
     }
   }, []);
 
-  // Subscribe to live posts
+  const isAuthenticated = Boolean(
+    user || (demoLoggedIn && canUseLocalCmsDemo()),
+  );
+
+  // Drafts are only readable once signed in as an admin
   useEffect(() => {
-    const unsubPosts = subscribePosts((livePosts) => {
-      setPosts(livePosts);
-    });
+    if (!isAuthenticated) return;
+    return subscribeAllPosts(
+      (livePosts) => {
+        setPosts(livePosts);
+        setPostsFailed(false);
+      },
+      () => setPostsFailed(true),
+    );
+  }, [isAuthenticated]);
 
+  useEffect(() => {
     getRecruitment().then(setRecruitment);
-
-    return () => {
-      unsubPosts();
-    };
   }, []);
 
   // Handle Firebase Email Login
@@ -187,11 +195,23 @@ export default function AdminPage() {
 
   // Seed Initial Data
   const handleSeed = async () => {
+    const confirmed = confirm(
+      "Nạp dữ liệu mẫu sẽ:\n" +
+        "• Đăng công khai các bài viết mẫu lên website (ghi đè nếu bài mẫu đã tồn tại)\n" +
+        "• Đặt lại toàn bộ cài đặt tuyển quân về mặc định\n\n" +
+        "Thao tác này không thể hoàn tác. Bạn có chắc chắn muốn tiếp tục?",
+    );
+    if (!confirmed) return;
+
     setIsSeeding(true);
     try {
       const res = await seedInitialData();
       setSeedSuccess(`Đã nạp thành công ${res.postsCount} bài viết mẫu!`);
       setTimeout(() => setSeedSuccess(null), 4000);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Không thể nạp dữ liệu mẫu.";
+      alert(message);
     } finally {
       setIsSeeding(false);
     }
@@ -215,9 +235,6 @@ export default function AdminPage() {
     }
   };
 
-  const isAuthenticated = Boolean(
-    user || (demoLoggedIn && canUseLocalCmsDemo()),
-  );
   const cmsAvailable = isFirebaseConfigured() || canUseLocalCmsDemo();
 
   if (authLoading) {
@@ -490,6 +507,15 @@ export default function AdminPage() {
         {/* ────────────────────────────────────────── */}
         {activeTab === "posts" && (
           <div className="space-y-4">
+            {postsFailed && (
+              <p
+                role="alert"
+                className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium"
+              >
+                Không thể tải bài viết từ Firestore. Danh sách bên dưới có thể
+                thiếu hoặc đã cũ, hãy tải lại trang.
+              </p>
+            )}
             {filteredPosts.length === 0 ? (
               <div className="p-12 text-center rounded-2xl bg-surface border border-border">
                 <FileText className="w-8 h-8 text-ink-muted mx-auto mb-2 opacity-50" />

@@ -1,7 +1,6 @@
 import {
   collection,
   doc,
-  getDocs,
   getDoc,
   setDoc,
   addDoc,
@@ -11,6 +10,7 @@ import {
   onSnapshot,
   query,
   serverTimestamp,
+  where,
 } from "firebase/firestore";
 import { db, isFirebaseConfigured } from "./firebase";
 import { canUseLocalCmsDemo } from "./cmsDemoMode";
@@ -24,7 +24,6 @@ import {
   BLOG_POSTS,
   RECRUITMENT_INFO,
 } from "../data/clubData";
-import { sortPostsForListing } from "./blogUtils";
 
 const LOCAL_POSTS_KEY = "o365_cms_posts";
 const LOCAL_RECRUITMENT_KEY = "o365_cms_recruitment";
@@ -82,9 +81,6 @@ function saveLocalPosts(posts: BlogPost[]) {
   if (typeof window === "undefined") return;
   localStorage.setItem(LOCAL_POSTS_KEY, JSON.stringify(posts));
   window.dispatchEvent(new CustomEvent("cms-posts-updated", { detail: posts }));
-  if (postsSubscribers.size > 0) {
-    notifyPostsSubscribers(posts);
-  }
 }
 
 function getLocalRecruitment(): RecruitmentInfo {
@@ -109,66 +105,91 @@ function firestoreWriteError(action: string, err: unknown): never {
   throw new Error(`${action} failed: ${message}`);
 }
 
-// ─── Shared posts listener (one Firestore subscription per tab) ───
+// ─── Shared posts listeners (at most one subscription per channel per tab) ───
 type PostsListener = (posts: BlogPost[]) => void;
-const postsSubscribers = new Set<PostsListener>();
-let postsCache: BlogPost[] | null = null;
-let postsUnsubscribe: (() => void) | null = null;
+type PostsErrorListener = (error: unknown) => void;
+type PostsSubscriber = { onPosts: PostsListener; onError?: PostsErrorListener };
 
-function notifyPostsSubscribers(posts: BlogPost[]) {
-  postsCache = posts;
-  postsSubscribers.forEach((cb) => cb(posts));
-}
+/**
+ * firestore.rules only lets admins read drafts, so public pages must ask for
+ * published posts explicitly; an unfiltered query is denied as a whole.
+ */
+function createPostsChannel(publishedOnly: boolean) {
+  const subscribers = new Set<PostsSubscriber>();
+  let cache: BlogPost[] | null = null;
+  let stop: (() => void) | null = null;
 
-function teardownPostsListenerIfIdle() {
-  if (postsSubscribers.size === 0 && postsUnsubscribe) {
-    postsUnsubscribe();
-    postsUnsubscribe = null;
-  }
-}
+  const publish = (posts: BlogPost[]) => {
+    cache = publishedOnly ? posts.filter((p) => p.published !== false) : posts;
+    const current = cache;
+    subscribers.forEach((s) => s.onPosts(current));
+  };
 
-function ensurePostsListener() {
-  if (postsUnsubscribe) return;
+  // A failed read is not an empty list: subscribers keep the posts they have.
+  // Firestore ends the listener on error, so the next subscriber starts anew.
+  const fail = (error: unknown) => {
+    console.error("Firestore posts listener error:", error);
+    stop = null;
+    subscribers.forEach((s) => s.onError?.(error));
+  };
 
-  if (isFirebaseConfigured() && db) {
-    try {
-      const q = query(collection(db, "posts"));
-      postsUnsubscribe = onSnapshot(
-        q,
+  const start = () => {
+    if (isFirebaseConfigured()) {
+      if (!db) {
+        fail(new Error("Firestore is unavailable."));
+        return;
+      }
+      const posts = collection(db, "posts");
+      stop = onSnapshot(
+        publishedOnly ? query(posts, where("published", "==", true)) : posts,
         (snapshot) => {
-          const posts = snapshot.docs.map((d) => ({
-            id: d.id,
-            ...d.data(),
-          })) as BlogPost[];
-          notifyPostsSubscribers(posts);
+          // Offline with nothing cached: Firestore reports an empty result
+          // that only means "unknown", not "there are no posts".
+          if (snapshot.empty && snapshot.metadata.fromCache) {
+            const offline = new Error("Firestore is unreachable.");
+            subscribers.forEach((s) => s.onError?.(offline));
+            return;
+          }
+          publish(
+            snapshot.docs.map((d) => ({ id: d.id, ...d.data() })) as BlogPost[],
+          );
         },
-        (error) => {
-          console.error("Firestore subscribePosts listener error:", error);
-          notifyPostsSubscribers([]);
-        },
+        fail,
       );
       return;
-    } catch (e) {
-      console.error("Firestore subscription failed:", e);
-      notifyPostsSubscribers([]);
-      return;
     }
-  }
 
-  notifyPostsSubscribers(getLocalPosts());
-  const handler = (e: Event) => {
-    const custom = e as CustomEvent<BlogPost[]>;
-    notifyPostsSubscribers(custom.detail || getLocalPosts());
-  };
-  if (typeof window !== "undefined") {
+    const handler = (e: Event) =>
+      publish((e as CustomEvent<BlogPost[]>).detail || getLocalPosts());
     window.addEventListener("cms-posts-updated", handler);
-  }
-  postsUnsubscribe = () => {
-    if (typeof window !== "undefined") {
-      window.removeEventListener("cms-posts-updated", handler);
+    stop = () => window.removeEventListener("cms-posts-updated", handler);
+    publish(getLocalPosts());
+  };
+
+  return (onPosts: PostsListener, onError?: PostsErrorListener) => {
+    const subscriber: PostsSubscriber = { onPosts, onError };
+    subscribers.add(subscriber);
+    if (stop) {
+      if (cache) onPosts(cache);
+    } else {
+      start();
     }
+
+    return () => {
+      subscribers.delete(subscriber);
+      if (subscribers.size > 0) return;
+      stop?.();
+      stop = null;
+      cache = null;
+    };
   };
 }
+
+/** Published posts only; safe for public pages. */
+export const subscribePosts = createPostsChannel(true);
+
+/** Every post including drafts. Requires a signed-in admin. */
+export const subscribeAllPosts = createPostsChannel(false);
 
 function saveLocalRecruitment(info: RecruitmentInfo) {
   if (typeof window === "undefined") return;
@@ -180,75 +201,15 @@ function saveLocalRecruitment(info: RecruitmentInfo) {
 // BLOG POSTS SERVICE
 // ──────────────────────────────────────────
 
-export async function getPosts(): Promise<BlogPost[]> {
-  if (isFirebaseConfigured() && db) {
-    try {
-      const q = query(collection(db, "posts"));
-      const snapshot = await getDocs(q);
-      return snapshot.docs.map((d) => ({
-        id: d.id,
-        ...d.data(),
-      })) as BlogPost[];
-    } catch (err) {
-      console.error("Firestore getPosts error:", err);
-      if (useLocalCmsFallback()) return getLocalPosts();
-      return [];
-    }
-  }
-  return getLocalPosts();
-}
-
+/** Returns null only when the post does not exist; a failed read throws. */
 export async function getPostById(id: string): Promise<BlogPost | null> {
   if (isFirebaseConfigured() && db) {
-    try {
-      const snap = await getDoc(doc(db, "posts", id));
-      if (snap.exists()) {
-        return { id: snap.id, ...snap.data() } as BlogPost;
-      }
-      return null;
-    } catch (err) {
-      console.error("Firestore getPostById error:", err);
-      if (useLocalCmsFallback()) {
-        return getLocalPosts().find((p) => p.id === id) || null;
-      }
-      return null;
-    }
+    const snap = await getDoc(doc(db, "posts", id));
+    return snap.exists()
+      ? ({ id: snap.id, ...snap.data() } as BlogPost)
+      : null;
   }
   return getLocalPosts().find((p) => p.id === id) || null;
-}
-
-export async function getRelatedPosts(
-  currentId: string,
-  tag?: string,
-  limitCount: number = 3
-): Promise<BlogPost[]> {
-  const allPosts = await getPosts();
-  const published = sortPostsForListing(
-    allPosts.filter((p) => p.id !== currentId && p.published !== false),
-  );
-  if (tag) {
-    const sameTag = published.filter((p) => p.tag === tag);
-    if (sameTag.length >= limitCount) {
-      return sameTag.slice(0, limitCount);
-    }
-    const otherTag = published.filter((p) => p.tag !== tag);
-    return [...sameTag, ...otherTag].slice(0, limitCount);
-  }
-  return published.slice(0, limitCount);
-}
-
-export function subscribePosts(callback: (posts: BlogPost[]) => void): () => void {
-  postsSubscribers.add(callback);
-  if (postsCache) {
-    callback(postsCache);
-  } else {
-    ensurePostsListener();
-  }
-
-  return () => {
-    postsSubscribers.delete(callback);
-    teardownPostsListenerIfIdle();
-  };
 }
 
 export async function createPost(postData: Omit<BlogPost, "id">): Promise<string> {
@@ -408,6 +369,10 @@ function saveLocalResourcePage(slug: string, page: ResourcePageData) {
   );
 }
 
+/**
+ * Returns null only when the page has no saved content. A failed read throws,
+ * so the editor never mistakes it for an empty page and saves over real data.
+ */
 export async function getResourcePage(
   slug: string,
 ): Promise<ResourcePageData | null> {
@@ -418,7 +383,8 @@ export async function getResourcePage(
         return snap.data() as ResourcePageData;
       }
     } catch (err) {
-      console.warn("Firestore getResourcePage failed:", err);
+      console.error("Firestore getResourcePage failed:", err);
+      throw err;
     }
   }
 

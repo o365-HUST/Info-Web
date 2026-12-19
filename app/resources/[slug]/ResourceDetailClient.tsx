@@ -48,6 +48,11 @@ export default function ResourceDetailClient({ slug }: ResourceDetailClientProps
         if (data?.attachments) setAttachments(data.attachments);
       } catch (error) {
         console.error("Failed to fetch document", error);
+        if (mounted) {
+          setContent(
+            "<p>Không thể tải nội dung. Vui lòng kiểm tra kết nối và tải lại trang.</p>",
+          );
+        }
       } finally {
         if (mounted) setIsLoading(false);
       }
