@@ -33,8 +33,10 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Drafts (published != true) are admin-only. Rules are not filters: public
+    // list queries must include where("published", "==", true) or they are denied.
     match /posts/{postId} {
-      allow read: if true;
+      allow read: if resource.data.published == true || isAdmin();
       allow write: if isAdmin();
     }
 

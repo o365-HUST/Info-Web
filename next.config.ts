@@ -46,29 +46,9 @@ const nextConfig: NextConfig = {
     ];
   },
   images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "**.r2.dev",
-        pathname: "/**",
-      },
-      ...(r2CustomPattern ? [r2CustomPattern] : []),
-      {
-        protocol: "https",
-        hostname: "firebasestorage.googleapis.com",
-        pathname: "/**",
-      },
-      {
-        protocol: "https",
-        hostname: "images.unsplash.com",
-        pathname: "/**",
-      },
-      {
-        protocol: "https",
-        hostname: "via.placeholder.com",
-        pathname: "/**",
-      },
-    ],
+    // Only our own bucket: on shared hosts (*.r2.dev, Firebase Storage, ...)
+    // anyone can upload files and have them processed by our image optimizer.
+    remotePatterns: r2CustomPattern ? [r2CustomPattern] : [],
   },
 };
 

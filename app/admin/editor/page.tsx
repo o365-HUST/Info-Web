@@ -288,6 +288,7 @@ function PostEditorContent() {
   const postId = searchParams.get("id");
 
   const [isLoadingPost, setIsLoadingPost] = useState(Boolean(postId));
+  const [loadError, setLoadError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
@@ -345,6 +346,15 @@ function PostEditorContent() {
             found.featuredSpot === true || found.featured === true,
           );
           setPinned(found.pinned === true);
+        } else if (isMounted) {
+          setLoadError("Bài viết không tồn tại hoặc đã bị xóa.");
+        }
+      } catch (err) {
+        console.error("Failed to load post:", err);
+        if (isMounted) {
+          setLoadError(
+            "Hãy kiểm tra kết nối, đăng nhập lại tại trang quản trị rồi thử lại.",
+          );
         }
       } finally {
         if (isMounted) setIsLoadingPost(false);
@@ -479,6 +489,27 @@ function PostEditorContent() {
         <p className="text-xs text-ink-muted mt-1">
           Vui lòng chờ trong giây lát
         </p>
+      </div>
+    );
+  }
+
+  // Never show a blank form for an existing post: saving would overwrite it.
+  if (loadError) {
+    return (
+      <div
+        role="alert"
+        className="min-h-screen bg-[var(--bg)] flex flex-col items-center justify-center p-6 text-center"
+      >
+        <h2 className="text-base font-bold text-ink mb-2">
+          Không thể mở bài viết
+        </h2>
+        <p className="text-xs text-ink-muted mb-4">{loadError}</p>
+        <Link
+          href="/admin"
+          className="px-4 py-2 rounded-xl bg-ink text-surface text-xs font-semibold"
+        >
+          Quay lại CMS
+        </Link>
       </div>
     );
   }

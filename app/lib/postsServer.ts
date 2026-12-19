@@ -4,6 +4,7 @@ import { BLOG_POSTS } from "@/app/data/clubData";
 import { sortPostsForListing } from "@/app/lib/blogUtils";
 import type { BlogPost } from "@/app/types";
 import { unstable_cache } from "next/cache";
+import { PHASE_PRODUCTION_BUILD } from "next/constants";
 
 export const BLOG_REVALIDATE_SECONDS = 60;
 
@@ -65,45 +66,52 @@ function docToBlogPost(
 async function fetchPostsFromFirestoreRest(): Promise<BlogPost[]> {
   const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID!;
   const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY!;
-  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/posts?key=${encodeURIComponent(apiKey)}`;
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents:runQuery?key=${encodeURIComponent(apiKey)}`;
 
+  // The filter is required: firestore.rules denies anonymous queries that
+  // could return drafts.
   const res = await fetch(url, {
-    next: { revalidate: BLOG_REVALIDATE_SECONDS },
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: "posts" }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: "published" },
+            op: "EQUAL",
+            value: { booleanValue: true },
+          },
+        },
+      },
+    }),
+    cache: "no-store", // unstable_cache below is the only cache layer
   });
 
   if (!res.ok) {
     throw new Error(`Firestore REST posts failed: ${res.status}`);
   }
 
-  const data = (await res.json()) as {
-    documents?: Array<{
-      name?: string;
-      fields?: Record<string, FirestoreValue>;
-    }>;
-  };
+  // runQuery streams one entry per match; with no matches it returns a single
+  // entry that has no `document`.
+  const rows = (await res.json()) as Array<{
+    document?: { name?: string; fields?: Record<string, FirestoreValue> };
+  }>;
 
-  if (!data.documents?.length) return [];
-
-  return data.documents
-    .map((doc) => {
-      const id = doc.name?.split("/").pop() ?? "";
-      return docToBlogPost(id, doc.fields);
+  return rows
+    .map(({ document }) => {
+      const id = document?.name?.split("/").pop() ?? "";
+      return docToBlogPost(id, document?.fields);
     })
     .filter((p): p is BlogPost => p !== null);
 }
 
+/** Throws on failure so that a failed read is never cached as a result. */
 async function fetchPostsUncached(): Promise<BlogPost[]> {
   if (!isFirebaseServerConfigured()) {
     return BLOG_POSTS.filter((p) => p.published !== false);
   }
-
-  try {
-    const posts = await fetchPostsFromFirestoreRest();
-    return posts.filter((p) => p.published !== false);
-  } catch (err) {
-    console.error("[postsServer] fetch failed, using seed data:", err);
-    return BLOG_POSTS.filter((p) => p.published !== false);
-  }
+  return fetchPostsFromFirestoreRest();
 }
 
 const getCachedPublishedPosts = unstable_cache(
@@ -112,8 +120,19 @@ const getCachedPublishedPosts = unstable_cache(
   { revalidate: BLOG_REVALIDATE_SECONDS },
 );
 
+/**
+ * At runtime a failure is rethrown on purpose: Next.js then keeps serving the
+ * last good page instead of replacing it. A build has no previous page, so it
+ * starts empty and fills in on the next revalidation (and from the browser).
+ */
 export async function getPublishedPosts(): Promise<BlogPost[]> {
-  return sortPostsForListing(await getCachedPublishedPosts());
+  try {
+    return sortPostsForListing(await getCachedPublishedPosts());
+  } catch (err) {
+    if (process.env.NEXT_PHASE !== PHASE_PRODUCTION_BUILD) throw err;
+    console.error("[postsServer] posts unavailable during build:", err);
+    return [];
+  }
 }
 
 export async function getPublishedPostById(
